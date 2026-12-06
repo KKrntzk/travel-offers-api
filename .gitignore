@@ -1,0 +1,9 @@
+# Kompilierte Programme
+*.exe
+/bin/
+
+# Umgebungsvariablen und Geheimnisse
+.env
+
+# Editor
+.vscode/
