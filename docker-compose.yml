@@ -1,0 +1,13 @@
+services:
+  db:
+    image: mariadb:11
+    container_name: travel-db
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpass
+      MARIADB_DATABASE: travel
+      MARIADB_USER: travel
+      MARIADB_PASSWORD: travelpass
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
