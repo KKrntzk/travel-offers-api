@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -37,6 +38,7 @@ func main() {
 	http.HandleFunc("GET /health", healthHandler)
 	http.HandleFunc("GET /offers", listOffersHandler)
 	http.HandleFunc("GET /offers/{id}", getOfferHandler)
+	http.HandleFunc("POST /offers", createOfferHandler)
 
 	log.Println("Server läuft auf http://localhost:8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
@@ -72,6 +74,70 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(data)
+}
+
+type createOfferRequest struct {
+	Destination   string  `json:"destination"`
+	Hotel         string  `json:"hotel"`
+	Price         float64 `json:"price"`
+	DepartureDate string  `json:"departure_date"`
+	Nights        int     `json:"nights"`
+}
+
+func createOfferHandler(w http.ResponseWriter, r *http.Request) {
+	// 1. Body einlesen (max. 1 MB)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req createOfferRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ungültiges JSON"})
+		return
+	}
+
+	// 2. Validieren
+	req.Destination = strings.TrimSpace(req.Destination)
+	req.Hotel = strings.TrimSpace(req.Hotel)
+	if req.Destination == "" || req.Hotel == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "destination und hotel dürfen nicht leer sein"})
+		return
+	}
+	if req.Price <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "price muss größer als 0 sein"})
+		return
+	}
+	if req.Nights <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nights muss größer als 0 sein"})
+		return
+	}
+	date, err := time.Parse("2006-01-02", req.DepartureDate)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "departure_date muss das Format YYYY-MM-DD haben"})
+		return
+	}
+
+	// 3. Einfügen (Platzhalter verhindern SQL-Injection)
+	res, err := db.Exec(
+		"INSERT INTO offers (destination, hotel, price, departure_date, nights) VALUES (?, ?, ?, ?, ?)",
+		req.Destination, req.Hotel, req.Price, date, req.Nights,
+	)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Datenbankfehler"})
+		return
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Datenbankfehler"})
+		return
+	}
+
+	// 4. 201 mit dem angelegten Angebot
+	writeJSON(w, http.StatusCreated, Offer{
+		ID:            int(id),
+		Destination:   req.Destination,
+		Hotel:         req.Hotel,
+		Price:         req.Price,
+		DepartureDate: date,
+		Nights:        req.Nights,
+	})
 }
 
 func getOfferHandler(w http.ResponseWriter, r *http.Request) {
