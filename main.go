@@ -5,11 +5,21 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 )
 
 var db *sql.DB
+
+type Offer struct {
+	ID            int       `json:"id"`
+	Destination   string    `json:"destination"`
+	Hotel         string    `json:"hotel"`
+	Price         float64   `json:"price"`
+	DepartureDate time.Time `json:"departure_date"`
+	Nights        int       `json:"nights"`
+}
 
 func main() {
 	var err error
@@ -23,6 +33,7 @@ func main() {
 	log.Println("Mit der Datenbank verbunden")
 
 	http.HandleFunc("GET /health", healthHandler)
+	http.HandleFunc("GET /offers", listOffersHandler)
 
 	log.Println("Server läuft auf http://localhost:8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
@@ -31,4 +42,31 @@ func main() {
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func listOffersHandler(w http.ResponseWriter, r *http.Request) {
+	rows, err := db.Query("SELECT id, destination, hotel, price, departure_date, nights FROM offers ORDER BY departure_date")
+	if err != nil {
+		http.Error(w, "Datenbankfehler", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	offers := []Offer{}
+	for rows.Next() {
+		var o Offer
+		if err := rows.Scan(&o.ID, &o.Destination, &o.Hotel, &o.Price, &o.DepartureDate, &o.Nights); err != nil {
+			http.Error(w, "Fehler beim Lesen der Daten", http.StatusInternalServerError)
+			return
+		}
+		offers = append(offers, o)
+	}
+
+	writeJSON(w, http.StatusOK, offers)
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(data)
 }
