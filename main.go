@@ -3,8 +3,10 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -34,6 +36,7 @@ func main() {
 
 	http.HandleFunc("GET /health", healthHandler)
 	http.HandleFunc("GET /offers", listOffersHandler)
+	http.HandleFunc("GET /offers/{id}", getOfferHandler)
 
 	log.Println("Server läuft auf http://localhost:8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
@@ -69,4 +72,28 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(data)
+}
+
+func getOfferHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id muss eine Zahl sein"})
+		return
+	}
+
+	var o Offer
+	err = db.QueryRow(
+		"SELECT id, destination, hotel, price, departure_date, nights FROM offers WHERE id = ?", id,
+	).Scan(&o.ID, &o.Destination, &o.Hotel, &o.Price, &o.DepartureDate, &o.Nights)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Angebot nicht gefunden"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Datenbankfehler"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, o)
 }
